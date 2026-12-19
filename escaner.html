@@ -59,7 +59,57 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
     setTimeout(function(){if(!v.videoWidth&&!hecho)error("La c&aacute;mara no arranca. Toca la pantalla o vuelve atr&aacute;s y prueba otra vez.");},4000);
     try{var pista=f.getVideoTracks()[0];var cap=pista.getCapabilities?pista.getCapabilities():{};
       if(cap.torch){var l=document.getElementById("luz");l.style.display="block";var on=false;l.onclick=function(){on=!on;pista.applyConstraints({advanced:[{torch:on}]});};}}catch(e){}
+    /* Localiza zonas con aspecto de codigo de barras (muchas lineas verticales u horizontales) para recortarlas y ampliarlas */
+    function localiza(src,W,H){
+      var sw=320,k=sw/W,sh=Math.max(8,Math.round(H*k)),tc=document.createElement("canvas");tc.width=sw;tc.height=sh;
+      var tx=tc.getContext("2d");tx.drawImage(src,0,0,W,H,0,0,sw,sh);
+      var d=tx.getImageData(0,0,sw,sh).data,g=new Uint8Array(sw*sh),i,x,y;
+      for(i=0;i<sw*sh;i++)g[i]=(d[i*4]*77+d[i*4+1]*151+d[i*4+2]*28)>>8;
+      var B=5,bw=Math.floor(sw/B),bh=Math.floor(sh/B),GX=new Float32Array(bw*bh),GY=new Float32Array(bw*bh);
+      for(y=1;y<bh*B-1;y++)for(x=1;x<bw*B-1;x++){
+        var p=y*sw+x,b=((y/B)|0)*bw+((x/B)|0);
+        GX[b]+=Math.abs(g[p+1]-g[p-1]);GY[b]+=Math.abs(g[p+sw]-g[p-sw]);
+      }
+      var thr=B*B*14,tipo=new Int8Array(bw*bh);
+      for(i=0;i<bw*bh;i++){if(GX[i]>thr&&GX[i]>2.4*GY[i])tipo[i]=1;else if(GY[i]>thr&&GY[i]>2.4*GX[i])tipo[i]=2;}
+      var vis=new Uint8Array(bw*bh),res=[],t,j,n,q,cx,cy,dx,dy,c;
+      for(i=0;i<bw*bh;i++){
+        if(!tipo[i]||vis[i])continue;
+        t=tipo[i];q=[i];vis[i]=1;n=0;var x0=bw,x1=0,y0=bh,y1=0;
+        while(q.length){
+          c=q.pop();cx=c%bw;cy=(c/bw)|0;n++;
+          if(cx<x0)x0=cx;if(cx>x1)x1=cx;if(cy<y0)y0=cy;if(cy>y1)y1=cy;
+          for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){
+            var nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=bw||ny>=bh)continue;
+            j=ny*bw+nx;if(!vis[j]&&tipo[j]==t){vis[j]=1;q.push(j);}
+          }
+        }
+        var ww=x1-x0+1,hh=y1-y0+1;
+        if(n>=10&&n/(ww*hh)>0.45&&ww>=4&&hh>=3)res.push({n:n,vert:t==2,x:x0*B/k,y:y0*B/k,w:ww*B/k,h:hh*B/k});
+      }
+      res.sort(function(a,b){return b.n-a.n;});
+      return res.slice(0,3);
+    }
+    /* recorta la zona, la gira si el codigo esta de lado, la amplia y la dibuja en el lienzo c */
+    function recorta(src,W,H,r,ang,c){
+      var along=r.vert?r.h:r.w,across=r.vert?r.w:r.h;
+      var padA=along*0.10,padB=across*0.35;
+      var x0=r.x-(r.vert?padB:padA),y0=r.y-(r.vert?padA:padB),w=r.w+2*(r.vert?padB:padA),h=r.h+2*(r.vert?padA:padB);
+      if(x0<0){w+=x0;x0=0;}if(y0<0){h+=y0;y0=0;}if(x0+w>W)w=W-x0;if(y0+h>H)h=H-y0;
+      var kk=Math.max(1,Math.min(4,1500/Math.max(w,h)));
+      var cw=Math.round(w*kk),ch=Math.round(h*kk);
+      if(r.vert){var t=cw;cw=ch;ch=t;}
+      c.width=cw;c.height=ch;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,cw,ch);
+      x.save();x.translate(cw/2,ch/2);
+      if(r.vert)x.rotate(Math.PI/2);
+      if(ang)x.rotate(ang*Math.PI/180);
+      var dw=Math.round(w*kk),dh=Math.round(h*kk);
+      x.drawImage(src,x0,y0,w,h,-dw/2,-dh/2,dw,dh);
+      x.restore();
+    }
+    
     var c=document.createElement("canvas"),ocupado=false,turno=0;
+    var COMB=[[0,0],[0,1],[3,0],[-3,0],[6,1],[-6,1],[1.5,0],[-1.5,0]],tf=0;
     var nativo=null;
     try{if(window.BarcodeDetector)nativo=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","code_39","qr_code"]});}catch(e){nativo=null;}
     function dibuja(fx,fy,fw,fh,maxw,ang,agr){
@@ -82,14 +132,24 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
       if(hecho)return;
       if(!v.videoWidth){reloj=setTimeout(vuelta,200);return;}
       ocupado=true;
-      var q=pruebas[turno++%pruebas.length];
+      var q=null,mb=0,hecho2=false;
       try{
-        dibuja(q[0],q[1],q[2],q[3],q[4],q[6],q[7]);
+        /* 2 de cada 3 vueltas: localiza el codigo (aunque este de lado), lo recorta, lo endereza y lo amplia; la otra: zonas fijas */
+        if(turno%3!=2){
+          var cs=localiza(v,v.videoWidth,v.videoHeight);
+          if(cs.length){
+            var cm=COMB[Math.floor(turno/3)%COMB.length];
+            recorta(v,v.videoWidth,v.videoHeight,cs[(turno%9==5&&cs.length>1)?1:0],cm[0],c);
+            mb=cm[1];hecho2=true;
+          }
+        }
+        turno++;
+        if(!hecho2){q=pruebas[tf++%pruebas.length];mb=q[5];dibuja(q[0],q[1],q[2],q[3],q[4],q[6],q[7]);}
         if(nativo&&turno%2==0){
           nativo.detect(c).then(function(r){if(r&&r.length&&r[0].rawValue&&!hecho)fin(r[0].rawValue);ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);}).catch(function(){ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);});
           return;
         }
-        var txt=leeZxing(q[5]);
+        var txt=leeZxing(mb);
         if(txt){fin(txt);return;}
       }catch(e){}
       ocupado=false;
