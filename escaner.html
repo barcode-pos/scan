@@ -41,6 +41,8 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
     return DEST+(q?"index.asp?ac=c&get=good&q="+encodeURIComponent(q):"index.asp?get=good");
   }
   document.getElementById("atras").onclick=function(e){e.preventDefault();parar();location.href=destino("");};
+  /* HD: camara de 1080p para codigos pequenos o muy finos; se recuerda en el movil */
+  var HD=false;try{HD=localStorage.getItem("escHD")=="1";}catch(e){}
   var v=document.getElementById("v"),flujo=null,reloj=null,hecho=false;
   function parar(){hecho=true;if(reloj)clearTimeout(reloj);if(flujo){flujo.getTracks().forEach(function(t){t.stop();});}}
   function error(m){var e=document.getElementById("err");e.style.display="block";e.innerHTML=m+'<br><a href="'+destino("")+'">Volver / &#36820;&#22238;</a>';}
@@ -50,7 +52,7 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
   hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.QR_CODE]);
   var lector=new ZXing.MultiFormatReader();lector.setHints(hints);
-  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false}).then(function(f){
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:HD?1920:1280},height:{ideal:HD?1080:720}},audio:false}).then(function(f){
     flujo=f;v.srcObject=f;
     try{v.setAttribute("playsinline","");v.muted=true;var pp=v.play();if(pp&&pp.catch)pp.catch(function(){});}catch(e){}
     document.body.addEventListener("click",function(){try{v.play();}catch(e){}});
@@ -60,10 +62,13 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
     var c=document.createElement("canvas"),ocupado=false,turno=0;
     var nativo=null;
     try{if(window.BarcodeDetector)nativo=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","code_39","qr_code"]});}catch(e){nativo=null;}
-    function dibuja(fx,fy,fw,fh,maxw){
+    function dibuja(fx,fy,fw,fh,maxw,ang,agr){
       var sx=Math.round(v.videoWidth*fx),sy=Math.round(v.videoHeight*fy),sw=Math.round(v.videoWidth*fw),sh=Math.round(v.videoHeight*fh);
-      var k=Math.min(1,maxw/sw);c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
-      c.getContext("2d").drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+      var k=agr?maxw/sw:Math.min(1,maxw/sw);c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+      var x=c.getContext("2d");
+      if(ang){x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.save();x.translate(c.width/2,c.height/2);x.rotate(ang*Math.PI/180);x.translate(-c.width/2,-c.height/2);}
+      x.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+      if(ang)x.restore();
     }
     function leeZxing(modo){
       var lum=new ZXing.HTMLCanvasElementLuminanceSource(c);
@@ -72,14 +77,14 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
     }
     function fin(txt){parar();try{navigator.vibrate(120);}catch(e){}location.href=destino(txt);}
     /* cada vuelta prueba una zona y un metodo distinto: el centro (donde apuntas), toda la imagen, y bandas estrechas para codigos bajitos */
-    var pruebas=[[0.2,0.3,0.6,0.4,1280,0],[0.3,0.3,0.7,0.5,1280,0],[0.1,0.25,0.7,0.5,1280,0],[0.3,0.4,0.6,0.3,1600,0],[0.4,0.3,0.6,0.4,1280,0],[0.2,0.3,0.6,0.4,1280,1],[0,0,1,1,1280,0],[0.1,0.3,0.6,0.4,1280,0],[0.35,0.45,0.5,0.15,1600,0],[0.1,0.3,0.8,0.4,1600,1]];
+    var pruebas=[[0.3,0.4,0.7,0.1,1500,0,3,1],[0.3,0.4,0.7,0.1,1500,0,0,1],[0.3,0.4,0.7,0.1,1500,0,-3,1],[0.3,0.4,0.7,0.1,1500,0,5,1],[0.3,0.4,0.7,0.1,1500,0,-5,1],[0.3,0.4,0.7,0.14,1500,0,3,1],[0.3,0.4,0.7,0.14,1500,0,0,1],[0.3,0.4,0.7,0.14,1500,0,-3,1],[0.3,0.4,0.7,0.14,1500,0,5,1],[0.3,0.4,0.7,0.14,1500,0,-5,1],[0.3,0.34,0.7,0.1,1500,0,3,1],[0.3,0.34,0.7,0.1,1500,0,0,1],[0.3,0.34,0.7,0.1,1500,0,-3,1],[0.3,0.34,0.7,0.1,1500,0,5,1],[0.3,0.34,0.7,0.1,1500,0,-5,1],[0.3,0.34,0.7,0.14,1500,0,3,1],[0.3,0.34,0.7,0.14,1500,0,0,1],[0.3,0.34,0.7,0.14,1500,0,-3,1],[0.3,0.34,0.7,0.14,1500,0,5,1],[0.3,0.34,0.7,0.14,1500,0,-5,1],[0.3,0.46,0.7,0.1,1500,0,3,1],[0.3,0.46,0.7,0.1,1500,0,0,1],[0.3,0.46,0.7,0.1,1500,0,-3,1],[0.3,0.46,0.7,0.1,1500,0,5,1],[0.3,0.46,0.7,0.1,1500,0,-5,1],[0.3,0.46,0.7,0.14,1500,0,3,1],[0.3,0.46,0.7,0.14,1500,0,0,1],[0.3,0.46,0.7,0.14,1500,0,-3,1],[0.3,0.46,0.7,0.14,1500,0,5,1],[0.3,0.46,0.7,0.14,1500,0,-5,1],[0.3,0.52,0.7,0.1,1500,0,3,1],[0.3,0.52,0.7,0.1,1500,0,0,1],[0.3,0.52,0.7,0.1,1500,0,-3,1],[0.3,0.52,0.7,0.1,1500,0,5,1],[0.3,0.52,0.7,0.1,1500,0,-5,1],[0.3,0.52,0.7,0.14,1500,0,3,1],[0.3,0.52,0.7,0.14,1500,0,0,1],[0.3,0.52,0.7,0.14,1500,0,-3,1],[0.3,0.52,0.7,0.14,1500,0,5,1],[0.3,0.52,0.7,0.14,1500,0,-5,1],[0.2,0.3,0.6,0.4,1280,0],[0.3,0.3,0.7,0.5,1280,0],[0.1,0.25,0.7,0.5,1280,0],[0.3,0.4,0.6,0.3,1600,0],[0.4,0.3,0.6,0.4,1280,0],[0.2,0.3,0.6,0.4,1280,1],[0,0,1,1,1280,0],[0.1,0.3,0.6,0.4,1280,0],[0.35,0.45,0.5,0.15,1600,0],[0.1,0.3,0.8,0.4,1600,1]];
     function vuelta(){
       if(hecho)return;
       if(!v.videoWidth){reloj=setTimeout(vuelta,200);return;}
       ocupado=true;
       var q=pruebas[turno++%pruebas.length];
       try{
-        dibuja(q[0],q[1],q[2],q[3],q[4]);
+        dibuja(q[0],q[1],q[2],q[3],q[4],q[6],q[7]);
         if(nativo&&turno%2==0){
           nativo.detect(c).then(function(r){if(r&&r.length&&r[0].rawValue&&!hecho)fin(r[0].rawValue);ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);}).catch(function(){ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);});
           return;
