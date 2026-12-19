@@ -42,7 +42,7 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
   }
   document.getElementById("atras").onclick=function(e){e.preventDefault();parar();location.href=destino("");};
   var v=document.getElementById("v"),flujo=null,reloj=null,hecho=false;
-  function parar(){hecho=true;if(reloj)clearInterval(reloj);if(flujo){flujo.getTracks().forEach(function(t){t.stop();});}}
+  function parar(){hecho=true;if(reloj)clearTimeout(reloj);if(flujo){flujo.getTracks().forEach(function(t){t.stop();});}}
   function error(m){var e=document.getElementById("err");e.style.display="block";e.innerHTML=m+'<br><a href="'+destino("")+'">Volver / &#36820;&#22238;</a>';}
   if(!DEST){error("Esta p&aacute;gina se abre desde el bot&oacute;n de la c&aacute;mara de tu programa (falta la direcci&oacute;n de vuelta).");return;}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){error("Este navegador no permite usar la c&aacute;mara en esta p&aacute;gina.");return;}
@@ -50,8 +50,11 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
   hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.QR_CODE]);
   var lector=new ZXing.MultiFormatReader();lector.setHints(hints);
-  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false}).then(function(f){
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false}).then(function(f){
     flujo=f;v.srcObject=f;
+    try{v.setAttribute("playsinline","");v.muted=true;var pp=v.play();if(pp&&pp.catch)pp.catch(function(){});}catch(e){}
+    document.body.addEventListener("click",function(){try{v.play();}catch(e){}});
+    setTimeout(function(){if(!v.videoWidth&&!hecho)error("La c&aacute;mara no arranca. Toca la pantalla o vuelve atr&aacute;s y prueba otra vez.");},4000);
     try{var pista=f.getVideoTracks()[0];var cap=pista.getCapabilities?pista.getCapabilities():{};
       if(cap.torch){var l=document.getElementById("luz");l.style.display="block";var on=false;l.onclick=function(){on=!on;pista.applyConstraints({advanced:[{torch:on}]});};}}catch(e){}
     var c=document.createElement("canvas"),ocupado=false,turno=0;
@@ -70,20 +73,24 @@ html,body{margin:0;height:100%;background:#000;font-family:-apple-system,"PingFa
     function fin(txt){parar();try{navigator.vibrate(120);}catch(e){}location.href=destino(txt);}
     /* cada vuelta prueba una zona y un metodo distinto: el centro (donde apuntas), toda la imagen, y bandas estrechas para codigos bajitos */
     var pruebas=[[0.2,0.3,0.6,0.4,1280,0],[0.3,0.3,0.7,0.5,1280,0],[0.1,0.25,0.7,0.5,1280,0],[0.3,0.4,0.6,0.3,1600,0],[0.4,0.3,0.6,0.4,1280,0],[0.2,0.3,0.6,0.4,1280,1],[0,0,1,1,1280,0],[0.1,0.3,0.6,0.4,1280,0],[0.35,0.45,0.5,0.15,1600,0],[0.1,0.3,0.8,0.4,1600,1]];
-    reloj=setInterval(function(){
-      if(ocupado||hecho||!v.videoWidth)return;ocupado=true;
+    function vuelta(){
+      if(hecho)return;
+      if(!v.videoWidth){reloj=setTimeout(vuelta,200);return;}
+      ocupado=true;
       var q=pruebas[turno++%pruebas.length];
       try{
         dibuja(q[0],q[1],q[2],q[3],q[4]);
         if(nativo&&turno%2==0){
-          nativo.detect(c).then(function(r){if(r&&r.length&&r[0].rawValue&&!hecho)fin(r[0].rawValue);ocupado=false;}).catch(function(){ocupado=false;});
+          nativo.detect(c).then(function(r){if(r&&r.length&&r[0].rawValue&&!hecho)fin(r[0].rawValue);ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);}).catch(function(){ocupado=false;if(!hecho)reloj=setTimeout(vuelta,140);});
           return;
         }
         var txt=leeZxing(q[5]);
-        if(txt)fin(txt);
+        if(txt){fin(txt);return;}
       }catch(e){}
       ocupado=false;
-    },110);
+      reloj=setTimeout(vuelta,140);
+    }
+    vuelta();
   },function(){error("No se ha dado permiso a la c&aacute;mara. Permite la c&aacute;mara para esta p&aacute;gina y vuelve a abrirla.");});
 })();
 </script></body></html>
